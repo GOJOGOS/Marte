@@ -1,0 +1,1868 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>MARTE - Sobrevivência 3D</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Three.js r128 + Postprocessing (Bloom) + Reflector (Planar Reflection) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/EffectComposer.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/RenderPass.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/ShaderPass.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/CopyShader.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/LuminosityHighPassShader.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/objects/Reflector.js"></script>
+    <!-- Google Fonts: Orbitron & Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Orbitron:wght@500;700;900&display=swap" rel="stylesheet">
+    <style>
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none;
+        }
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #120604;
+            font-family: 'Inter', sans-serif;
+            color: #ffffff;
+        }
+        #game-canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            position: fixed;
+            top: 0;
+            left: 0;
+            z-index: 1;
+        }
+        .font-scifi {
+            font-family: 'Orbitron', sans-serif;
+        }
+        .mars-glow {
+            text-shadow: 0 0 18px rgba(255, 100, 40, 0.9), 0 0 40px rgba(220, 60, 20, 0.6), 0 6px 12px rgba(0, 0, 0, 0.9);
+        }
+        .glass-panel {
+            background: rgba(18, 10, 8, 0.68);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 130, 70, 0.28);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
+        }
+        .btn-scifi {
+            background: linear-gradient(145deg, rgba(234, 88, 12, 0.92), rgba(154, 52, 18, 0.95));
+            border: 1px solid rgba(255, 180, 120, 0.5);
+            box-shadow: 0 6px 20px rgba(234, 88, 12, 0.45), inset 0 1px 1px rgba(255, 255, 255, 0.35);
+            transition: transform 0.12s ease, filter 0.15s ease, box-shadow 0.15s ease;
+        }
+        .btn-scifi:active {
+            transform: scale(0.94);
+            filter: brightness(1.15);
+        }
+        .mode-btn {
+            background: rgba(25, 15, 12, 0.72);
+            border: 1.5px solid rgba(255, 140, 80, 0.3);
+            transition: all 0.18s ease;
+        }
+        .mode-btn.selected {
+            background: linear-gradient(145deg, rgba(234, 88, 12, 0.85), rgba(154, 52, 18, 0.9));
+            border-color: rgba(255, 220, 175, 0.95);
+            box-shadow: 0 0 18px rgba(255, 115, 40, 0.55);
+            transform: scale(1.03);
+        }
+        .btn-action {
+            background: radial-gradient(circle at 30% 30%, rgba(55, 35, 28, 0.92), rgba(20, 12, 10, 0.92));
+            border: 1.5px solid rgba(255, 140, 80, 0.45);
+            box-shadow: 0 4px 14px rgba(0, 0, 0, 0.65), inset 0 1px 2px rgba(255, 255, 255, 0.18);
+            transition: transform 0.1s ease, background 0.15s ease, border-color 0.15s ease;
+        }
+        .btn-action:active, .btn-action.active-hold {
+            transform: scale(0.9);
+            background: radial-gradient(circle at 30% 30%, rgba(234, 88, 12, 0.85), rgba(124, 45, 18, 0.95));
+            border-color: rgba(255, 210, 160, 0.9);
+        }
+        /* Virtual Joystick */
+        #joystick-zone {
+            position: fixed;
+            bottom: 24px;
+            left: 20px;
+            width: 120px;
+            height: 120px;
+            border-radius: 50%;
+            background: rgba(255, 255, 255, 0.08);
+            border: 2px solid rgba(255, 140, 80, 0.4);
+            z-index: 25;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        #joystick-knob {
+            width: 52px;
+            height: 52px;
+            border-radius: 50%;
+            background: radial-gradient(circle at 35% 35%, #ff8a4c, #b9380c);
+            box-shadow: 0 4px 14px rgba(0, 0, 0, 0.65), inset 0 2px 4px rgba(255,255,255,0.4);
+            pointer-events: none;
+            transform: translate(0px, 0px);
+        }
+        #storm-overlay {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 5;
+            background: radial-gradient(circle, rgba(180, 60, 15, 0.0) 35%, rgba(160, 45, 10, 0.58) 100%);
+            opacity: 0;
+            transition: opacity 0.8s ease;
+        }
+        #hit-flash {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 6;
+            background: rgba(255, 200, 120, 0.18);
+            opacity: 0;
+            transition: opacity 0.12s ease;
+        }
+        .radio-scroll::-webkit-scrollbar { width: 4px; }
+        .radio-scroll::-webkit-scrollbar-thumb { background: rgba(255, 130, 70, 0.5); border-radius: 4px; }
+
+        @media (max-height: 520px) and (orientation: landscape) {
+            #joystick-zone { width: 96px; height: 96px; bottom: 14px; left: 16px; }
+            #joystick-knob { width: 42px; height: 42px; }
+            .action-grid { gap: 6px !important; }
+            .btn-action { width: 48px !important; height: 48px !important; font-size: 9px !important; }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 3D WebGL Canvas -->
+    <canvas id="game-canvas"></canvas>
+
+    <!-- Atmospheric Overlays -->
+    <div id="storm-overlay"></div>
+    <div id="hit-flash"></div>
+
+    <!-- ===================================================== -->
+    <!-- MAIN MENU SCREEN                                      -->
+    <!-- ===================================================== -->
+    <div id="menu-screen" class="fixed inset-0 z-40 flex flex-col items-center justify-center p-5 bg-gradient-to-b from-black/55 via-black/20 to-black/75 overflow-y-auto">
+        <div class="text-center mb-5">
+            <p class="font-scifi text-[11px] sm:text-xs tracking-[0.42em] text-orange-300/90 uppercase mb-1.5">Instanciamento • PBR • Reflexo Planar • Bloom</p>
+            <h1 class="font-scifi text-5xl sm:text-8xl font-black tracking-widest text-white mars-glow">MARTE</h1>
+            <p class="text-xs sm:text-sm text-orange-100/85 mt-2 max-w-md mx-auto">
+                Comece com <span class="text-cyan-300 font-bold">42% de AR</span>. Ache gelo, faça água e ar, plante batata e tomate, abrigue-se na caverna e ouça rádios do Brasil.
+            </p>
+        </div>
+
+        <!-- 2 MODES SELECTOR: MODO PC / MODO MOBILE -->
+        <div class="w-full max-w-xs mb-4">
+            <p class="font-scifi text-[10px] tracking-widest text-orange-200/80 text-center mb-2">ESCOLHA O MODO DE JOGO</p>
+            <div class="grid grid-cols-2 gap-2.5">
+                <button id="mode-pc" class="mode-btn py-3 px-2 rounded-2xl font-scifi text-xs font-bold text-white flex flex-col items-center gap-1 cursor-pointer">
+                    <span class="text-xl">💻</span>
+                    <span>MODO PC</span>
+                </button>
+                <button id="mode-mobile" class="mode-btn selected py-3 px-2 rounded-2xl font-scifi text-xs font-bold text-white flex flex-col items-center gap-1 cursor-pointer">
+                    <span class="text-xl">📱</span>
+                    <span>MODO MOBILE</span>
+                </button>
+            </div>
+        </div>
+
+        <div class="flex flex-col items-center gap-3 w-full max-w-xs">
+            <!-- PLAY Button -->
+            <button id="btn-play" class="btn-scifi w-full py-3.5 rounded-2xl font-scifi text-xl sm:text-2xl font-bold tracking-widest text-white flex items-center justify-center gap-3 cursor-pointer">
+                <svg class="w-6 h-6 fill-current" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+                PLAY
+            </button>
+
+            <!-- Audio Toggle -->
+            <button id="btn-audio-menu" class="glass-panel w-full py-2.5 px-4 rounded-xl font-scifi text-xs font-semibold tracking-wider text-orange-100 flex items-center justify-between cursor-pointer hover:border-orange-400/70 transition">
+                <span>🔊 MÚSICA E ÁUDIO</span>
+                <span id="menu-audio-status" class="text-green-400 font-bold">ON</span>
+            </button>
+
+            <!-- Graphics Quality Selector -->
+            <button id="btn-graphics" class="glass-panel w-full py-2.5 px-4 rounded-xl font-scifi text-xs font-semibold tracking-wider text-orange-100 flex items-center justify-between cursor-pointer hover:border-orange-400/70 transition">
+                <span>🎮 GRÁFICOS</span>
+                <span id="menu-graphics-status" class="text-amber-300 font-bold">REALISTA</span>
+            </button>
+        </div>
+
+        <p id="menu-controls-hint" class="mt-4 text-[11px] text-orange-200/75 text-center px-4 max-w-md">
+            📱 Celular: Analógico à esquerda + botões de ação à direita + arraste a tela para olhar.
+        </p>
+    </div>
+
+    <!-- ===================================================== -->
+    <!-- IN-GAME HUD                                           -->
+    <!-- ===================================================== -->
+    <div id="hud-layer" class="fixed inset-0 z-20 pointer-events-none hidden">
+        <!-- Top Status Bars -->
+        <div class="p-2.5 sm:p-4 flex flex-wrap items-start justify-between gap-2">
+            <!-- Survival Stats -->
+            <div class="glass-panel rounded-2xl p-2.5 sm:p-3 flex flex-col gap-1.5 w-[210px] sm:w-[250px] pointer-events-auto">
+                <div class="flex items-center gap-2">
+                    <span class="text-[10px] sm:text-xs font-bold w-14 text-cyan-300">AR</span>
+                    <div class="flex-1 h-2.5 bg-black/60 rounded-full overflow-hidden border border-cyan-500/30">
+                        <div id="bar-ar" class="h-full bg-gradient-to-r from-cyan-500 to-sky-300 transition-all duration-300" style="width: 42%;"></div>
+                    </div>
+                    <span id="val-ar" class="text-[10px] sm:text-xs font-mono font-bold w-9 text-right text-cyan-200">42%</span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <span class="text-[10px] sm:text-xs font-bold w-14 text-blue-300">ÁGUA</span>
+                    <div class="flex-1 h-2.5 bg-black/60 rounded-full overflow-hidden border border-blue-500/30">
+                        <div id="bar-agua" class="h-full bg-gradient-to-r from-blue-600 to-blue-300 transition-all duration-300" style="width: 50%;"></div>
+                    </div>
+                    <span id="val-agua" class="text-[10px] sm:text-xs font-mono font-bold w-9 text-right text-blue-200">50%</span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <span class="text-[10px] sm:text-xs font-bold w-14 text-amber-300">FOME</span>
+                    <div class="flex-1 h-2.5 bg-black/60 rounded-full overflow-hidden border border-amber-500/30">
+                        <div id="bar-fome" class="h-full bg-gradient-to-r from-amber-600 to-yellow-300 transition-all duration-300" style="width: 65%;"></div>
+                    </div>
+                    <span id="val-fome" class="text-[10px] sm:text-xs font-mono font-bold w-9 text-right text-amber-200">65%</span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <span class="text-[10px] sm:text-xs font-bold w-14 text-red-400">VIDA</span>
+                    <div class="flex-1 h-2.5 bg-black/60 rounded-full overflow-hidden border border-red-500/30">
+                        <div id="bar-vida" class="h-full bg-gradient-to-r from-red-600 to-rose-400 transition-all duration-300" style="width: 100%;"></div>
+                    </div>
+                    <span id="val-vida" class="text-[10px] sm:text-xs font-mono font-bold w-9 text-right text-red-200">100%</span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <span class="text-[10px] sm:text-xs font-bold w-14 text-purple-300">MENTE</span>
+                    <div class="flex-1 h-2.5 bg-black/60 rounded-full overflow-hidden border border-purple-500/30">
+                        <div id="bar-sanidade" class="h-full bg-gradient-to-r from-purple-600 to-fuchsia-300 transition-all duration-300" style="width: 85%;"></div>
+                    </div>
+                    <span id="val-sanidade" class="text-[10px] sm:text-xs font-mono font-bold w-9 text-right text-purple-200">85%</span>
+                </div>
+                <div class="flex items-center justify-between pt-1 mt-0.5 border-t border-white/10 text-[10px] sm:text-[11px] font-semibold text-orange-100">
+                    <span>🧊 Gelo: <b id="inv-gelo" class="text-cyan-300">0</b></span>
+                    <span>🍅 <b id="inv-tomate" class="text-red-400">0</b> • 🥔 <b id="inv-batata" class="text-amber-300">1</b></span>
+                </div>
+                <div class="flex items-center justify-between text-[9px] sm:text-[10px] text-green-300/90">
+                    <span>🌱 Plantados: <b id="inv-plantados">0</b></span>
+                    <span id="crop-ready-badge" class="hidden text-yellow-300 font-bold animate-pulse">✨ PRONTO!</span>
+                </div>
+            </div>
+
+            <!-- Right Top: Sol 10h Clock, Storm Status & Quick Audio/Quality -->
+            <div class="flex flex-col items-end gap-1.5 pointer-events-auto">
+                <div class="glass-panel rounded-2xl px-3 py-2 text-right">
+                    <div class="font-scifi text-xs sm:text-sm font-bold text-orange-300" id="sol-clock">SOL 1 • 02:00 / 10:00</div>
+                    <div class="text-[10px] sm:text-xs font-semibold" id="weather-status">☀️ Céu Limpo</div>
+                    <div class="text-[9px] sm:text-[10px] text-orange-100/75" id="zone-indicator">Área: Destroços do Foguete</div>
+                </div>
+                <div class="flex gap-1.5">
+                    <button id="btn-hud-audio" class="glass-panel rounded-xl px-2.5 py-1.5 text-[10px] font-bold text-orange-100 active:scale-95 cursor-pointer">🔊 ON</button>
+                    <button id="btn-hud-graphics" class="glass-panel rounded-xl px-2.5 py-1.5 text-[10px] font-bold text-amber-300 active:scale-95 cursor-pointer">REALISTA</button>
+                    <button id="btn-hud-mode" class="glass-panel rounded-xl px-2.5 py-1.5 text-[10px] font-bold text-cyan-300 active:scale-95 cursor-pointer">📱 MOBILE</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- PC Keybinds Bar (Only visible in PC Mode) -->
+        <div id="pc-hints" class="fixed bottom-3 left-1/2 -translate-x-1/2 glass-panel px-4 py-1.5 rounded-full text-[11px] text-orange-100/90 hidden pointer-events-none whitespace-nowrap">
+            <b>WASD</b> Mover • <b>Mouse/Arrastar</b> Olhar • <b>Shift</b> Correr • <b>Espaço</b> Pular • <b>E</b> Pá/Colher • <b>P</b> Plantar • <b>Q</b> Usar Ar • <b>R</b> Rádio • <b>B</b> Dançar
+        </div>
+
+        <!-- Center Floating Notification -->
+        <div id="toast-msg" class="fixed top-28 left-1/2 -translate-x-1/2 glass-panel px-4 py-2 rounded-full text-xs sm:text-sm font-semibold text-orange-100 text-center opacity-0 transition-opacity duration-300 max-w-[90vw]">
+            Bem-vindo a Marte!
+        </div>
+
+        <!-- Quick Harvest Button (Appears near mature crop) -->
+        <button id="btn-colher-float" class="fixed bottom-28 sm:bottom-24 left-1/2 -translate-x-1/2 z-30 btn-scifi !bg-gradient-to-r !from-green-600 !to-emerald-500 px-5 py-2.5 rounded-full font-scifi text-xs sm:text-sm font-bold text-white shadow-xl hidden pointer-events-auto cursor-pointer animate-bounce">
+            🧺 COLHER LEGUME (E)
+        </button>
+
+        <!-- Crosshair -->
+        <div class="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-2 h-2 rounded-full border border-white/60 bg-orange-400/40 pointer-events-none"></div>
+
+        <!-- PC Quick Plant Button (Visible in PC Mode) -->
+        <button id="btn-plantar-pc" class="fixed bottom-12 right-4 z-25 btn-action px-4 py-2.5 rounded-2xl text-xs font-bold text-green-200 hidden pointer-events-auto items-center gap-2 cursor-pointer border-green-400/60">
+            <span>🌱</span> PLANTAR (P)
+        </button>
+
+        <!-- Mobile Controls Container (Hidden in PC Mode) -->
+        <div id="mobile-controls">
+            <div id="joystick-zone" class="pointer-events-auto">
+                <div id="joystick-knob"></div>
+            </div>
+            <div class="fixed bottom-4 right-3 sm:right-5 pointer-events-auto">
+                <div class="action-grid grid grid-cols-3 gap-2 sm:gap-2.5">
+                    <button id="btn-correr" class="btn-action w-14 h-14 sm:w-16 sm:h-16 rounded-2xl flex flex-col items-center justify-center text-[9px] sm:text-[10px] font-bold text-orange-100 cursor-pointer">
+                        <span class="text-lg">🏃</span>CORRER
+                    </button>
+                    <button id="btn-bater" class="btn-action w-14 h-14 sm:w-16 sm:h-16 rounded-2xl flex flex-col items-center justify-center text-[9px] sm:text-[10px] font-bold text-orange-100 cursor-pointer">
+                        <span class="text-lg">⛏️</span>PÁ/BATER
+                    </button>
+                    <button id="btn-pular" class="btn-action w-14 h-14 sm:w-16 sm:h-16 rounded-2xl flex flex-col items-center justify-center text-[9px] sm:text-[10px] font-bold text-sky-200 cursor-pointer">
+                        <span class="text-lg">🦘</span>PULAR
+                    </button>
+                    <button id="btn-usar-ar" class="btn-action w-14 h-14 sm:w-16 sm:h-16 rounded-2xl flex flex-col items-center justify-center text-[9px] sm:text-[10px] font-bold text-cyan-200 cursor-pointer">
+                        <span class="text-lg">💨</span>USAR AR
+                    </button>
+                    <button id="btn-dancar" class="btn-action w-14 h-14 sm:w-16 sm:h-16 rounded-2xl flex flex-col items-center justify-center text-[9px] sm:text-[10px] font-bold text-pink-200 cursor-pointer">
+                        <span class="text-lg">🕺</span>DANÇAR
+                    </button>
+                    <button id="btn-radio" class="btn-action w-14 h-14 sm:w-16 sm:h-16 rounded-2xl flex flex-col items-center justify-center text-[9px] sm:text-[10px] font-bold text-amber-200 cursor-pointer">
+                        <span class="text-lg">📻</span>RÁDIO
+                    </button>
+                </div>
+                <button id="btn-plantar" class="mt-2 w-full btn-action !border-green-400/60 py-2.5 rounded-xl text-[11px] font-bold text-green-200 flex items-center justify-center gap-1.5 cursor-pointer">
+                    <span>🌱</span> PLANTAR (TOMATE / BATATA)
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================================================== -->
+    <!-- PLANTING SELECTOR PANEL (TOMATE / BATATA)             -->
+    <!-- ===================================================== -->
+    <div id="plant-panel" class="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-30 glass-panel rounded-3xl p-4 sm:p-5 w-[90vw] max-w-xs hidden pointer-events-auto">
+        <div class="flex items-center justify-between mb-3">
+            <h2 class="font-scifi text-sm font-bold text-green-300 flex items-center gap-2">🌱 PLANTAR LEGUMES</h2>
+            <button id="btn-close-plant" class="w-8 h-8 rounded-full bg-white/10 text-white font-bold flex items-center justify-center cursor-pointer hover:bg-red-500/60">✕</button>
+        </div>
+        <p class="text-[11px] text-orange-100/80 mb-3 text-center">
+            Cada muda usa <b class="text-blue-300">10% de ÁGUA</b> e cresce em 3 estágios no solo marciano.
+        </p>
+        <div class="grid grid-cols-2 gap-2.5 mb-3">
+            <button id="btn-select-tomate" class="btn-scifi !bg-none !bg-red-900/50 hover:!bg-red-700/70 !border-red-400/60 rounded-2xl p-3 flex flex-col items-center gap-1 cursor-pointer">
+                <span class="text-3xl">🍅</span>
+                <span class="font-scifi text-xs font-bold text-red-200">TOMATE</span>
+                <span class="text-[10px] text-orange-100/80">-10% Água</span>
+            </button>
+            <button id="btn-select-batata" class="btn-scifi !bg-none !bg-amber-900/50 hover:!bg-amber-700/70 !border-amber-400/60 rounded-2xl p-3 flex flex-col items-center gap-1 cursor-pointer">
+                <span class="text-3xl">🥔</span>
+                <span class="font-scifi text-xs font-bold text-amber-200">BATATA</span>
+                <span class="text-[10px] text-orange-100/80">-10% Água</span>
+            </button>
+        </div>
+        <button id="btn-eat-crop" class="w-full btn-action py-2 rounded-xl text-xs font-bold text-orange-100 cursor-pointer">
+            🍽️ Comer Estoque (<span id="plant-panel-food">1</span>)
+        </button>
+    </div>
+
+    <!-- ===================================================== -->
+    <!-- RADIO PANEL                                           -->
+    <!-- ===================================================== -->
+    <div id="radio-panel" class="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-30 glass-panel rounded-3xl p-4 sm:p-5 w-[90vw] max-w-sm hidden">
+        <div class="flex items-center justify-between mb-3">
+            <h2 class="font-scifi text-sm sm:text-base font-bold text-orange-300 flex items-center gap-2">📻 RÁDIO MARTE-TERRA</h2>
+            <button id="btn-close-radio" class="w-8 h-8 rounded-full bg-white/10 text-white font-bold flex items-center justify-center cursor-pointer hover:bg-red-500/60">✕</button>
+        </div>
+        <div class="bg-black/50 rounded-xl p-3 mb-3 border border-orange-500/20">
+            <div class="text-[10px] uppercase tracking-wider text-orange-300/80 mb-1">Transmissão da Terra:</div>
+            <p id="radio-message" class="text-xs sm:text-sm text-green-300 font-mono leading-relaxed">
+                "Atenção astronauta! A base no Brasil captou seu sinal. Ache gelo perto das pedras azuis e entre na caverna quando a tempestade chegar!"
+            </p>
+        </div>
+        <div class="text-[11px] font-bold text-orange-200 mb-2">Canais de Rádio do Brasil (Áudio Sintetizado):</div>
+        <div class="flex flex-col gap-2 max-h-40 overflow-y-auto radio-scroll pr-1">
+            <button class="radio-ch btn-scifi !bg-none !bg-white/10 hover:!bg-orange-600/40 rounded-xl p-2.5 text-left text-xs font-semibold flex justify-between items-center cursor-pointer" data-ch="0">
+                <span>🇧🇷 98.1 FM - Rio Espacial</span>
+                <span class="text-[10px] text-cyan-300">Samba Synth</span>
+            </button>
+            <button class="radio-ch btn-scifi !bg-none !bg-white/10 hover:!bg-orange-600/40 rounded-xl p-2.5 text-left text-xs font-semibold flex justify-between items-center cursor-pointer" data-ch="1">
+                <span>🇧🇷 102.5 FM - SP Notícias Terra</span>
+                <span class="text-[10px] text-amber-300">Boletim</span>
+            </button>
+            <button class="radio-ch btn-scifi !bg-none !bg-white/10 hover:!bg-orange-600/40 rounded-xl p-2.5 text-left text-xs font-semibold flex justify-between items-center cursor-pointer" data-ch="2">
+                <span>🇧🇷 89.7 FM - Nordeste Lo-Fi</span>
+                <span class="text-[10px] text-pink-300">Chill</span>
+            </button>
+            <button class="radio-ch btn-scifi !bg-none !bg-white/10 hover:!bg-red-600/40 rounded-xl p-2 text-center text-xs font-semibold cursor-pointer" data-ch="-1">
+                ⏹️ Desligar Estação
+            </button>
+        </div>
+    </div>
+
+    <!-- ===================================================== -->
+    <!-- GAME OVER SCREEN                                      -->
+    <!-- ===================================================== -->
+    <div id="gameover-screen" class="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center hidden">
+        <div class="font-scifi text-5xl sm:text-6xl font-black text-red-500 mb-3 mars-glow">GAME OVER</div>
+        <p id="gameover-reason" class="text-sm sm:text-base text-orange-100 max-w-md mb-6">
+            Seu oxigênio (AR) acabou na superfície hostil de Marte.
+        </p>
+        <div class="glass-panel rounded-2xl p-4 mb-6 w-full max-w-xs text-xs sm:text-sm space-y-1 text-orange-200">
+            <div>Sobreviveu até: <b id="go-sol" class="text-white">Sol 1</b></div>
+            <div>Gelo coletado: <b id="go-gelo" class="text-cyan-300">0</b></div>
+        </div>
+        <button id="btn-reset" class="btn-scifi px-8 py-4 rounded-2xl font-scifi text-lg font-bold tracking-widest text-white cursor-pointer">
+            REINICIAR JOGO
+        </button>
+    </div>
+
+    <script>
+        /* =========================================================================
+         * 1. WEB AUDIO API ENGINE (Zero External Audio URLs)
+         * ========================================================================= */
+        class MarsAudioEngine {
+            constructor() {
+                this.ctx = null;
+                this.enabled = true;
+                this.musicTimer = null;
+                this.radioTimer = null;
+                this.windNode = null;
+                this.windGain = null;
+                this.activeRadioChannel = -1;
+            }
+            init() {
+                if (this.ctx) {
+                    if (this.ctx.state === 'suspended') this.ctx.resume();
+                    return;
+                }
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                if (!AudioCtx) return;
+                this.ctx = new AudioCtx();
+                this.setupWindAmbience();
+                this.startAmbientMusic();
+            }
+            setEnabled(val) {
+                this.enabled = val;
+                if (this.windGain && this.ctx) {
+                    this.windGain.gain.setTargetAtTime(val ? 0.035 : 0, this.ctx.currentTime, 0.2);
+                }
+                if (!val) this.stopRadioLoop();
+            }
+            setupWindAmbience() {
+                if (!this.ctx) return;
+                const bufferSize = this.ctx.sampleRate * 2;
+                const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+                const data = buffer.getChannelData(0);
+                for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+                const noise = this.ctx.createBufferSource();
+                noise.buffer = buffer;
+                noise.loop = true;
+                const filter = this.ctx.createBiquadFilter();
+                filter.type = 'lowpass';
+                filter.frequency.value = 320;
+                const gain = this.ctx.createGain();
+                gain.gain.value = this.enabled ? 0.035 : 0;
+                noise.connect(filter);
+                filter.connect(gain);
+                gain.connect(this.ctx.destination);
+                noise.start();
+                this.windNode = filter;
+                this.windGain = gain;
+            }
+            setStormAudio(isStorm) {
+                if (!this.windNode || !this.windGain || !this.ctx || !this.enabled) return;
+                this.windNode.frequency.setTargetAtTime(isStorm ? 900 : 320, this.ctx.currentTime, 0.8);
+                this.windGain.gain.setTargetAtTime(isStorm ? 0.14 : 0.035, this.ctx.currentTime, 0.8);
+            }
+            playBeep(freq = 880, duration = 0.09, type = 'sine', vol = 0.14) {
+                if (!this.enabled || !this.ctx) return;
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = type;
+                osc.frequency.setValueAtTime(freq, now);
+                osc.frequency.exponentialRampToValueAtTime(freq * 1.35, now + duration);
+                gain.gain.setValueAtTime(vol, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + duration);
+            }
+            playMineHit() {
+                if (!this.enabled || !this.ctx) return;
+                this.playBeep(140, 0.12, 'triangle', 0.22);
+                setTimeout(() => this.playBeep(320, 0.06, 'sawtooth', 0.08), 40);
+            }
+            playRefill() {
+                if (!this.enabled || !this.ctx) return;
+                this.playBeep(440, 0.1, 'sine', 0.1);
+                setTimeout(() => this.playBeep(660, 0.12, 'sine', 0.12), 90);
+                setTimeout(() => this.playBeep(880, 0.16, 'sine', 0.12), 180);
+            }
+            playDanceBeat() {
+                if (!this.enabled || !this.ctx) return;
+                [261.63, 329.63, 392.00, 523.25].forEach((n, idx) => {
+                    setTimeout(() => this.playBeep(n, 0.14, 'square', 0.07), idx * 120);
+                });
+            }
+            startAmbientMusic() {
+                if (this.musicTimer) return;
+                const scale = [110, 130.81, 146.83, 164.81, 196.00];
+                this.musicTimer = setInterval(() => {
+                    if (!this.enabled || !this.ctx || this.activeRadioChannel !== -1) return;
+                    const note = scale[Math.floor(Math.random() * scale.length)];
+                    const now = this.ctx.currentTime;
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(note, now);
+                    gain.gain.setValueAtTime(0.001, now);
+                    gain.gain.linearRampToValueAtTime(0.035, now + 0.9);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 2.8);
+                    osc.connect(gain);
+                    gain.connect(this.ctx.destination);
+                    osc.start(now);
+                    osc.stop(now + 2.9);
+                }, 3200);
+            }
+            setRadioChannel(ch) {
+                this.stopRadioLoop();
+                this.activeRadioChannel = ch;
+                if (ch === -1 || !this.enabled || !this.ctx) return;
+                const patterns = {
+                    0: [261.6, 329.6, 392.0, 329.6, 293.6, 349.2],
+                    1: [440, 440, 523.2, 392, 440],
+                    2: [220, 261.6, 293.6, 246.9]
+                };
+                let step = 0;
+                const seq = patterns[ch] || patterns[0];
+                this.radioTimer = setInterval(() => {
+                    if (!this.enabled || !this.ctx) return;
+                    this.playBeep(seq[step % seq.length], 0.16, ch === 0 ? 'triangle' : 'sine', 0.06);
+                    step++;
+                }, ch === 0 ? 280 : ch === 1 ? 520 : 640);
+            }
+            stopRadioLoop() {
+                if (this.radioTimer) {
+                    clearInterval(this.radioTimer);
+                    this.radioTimer = null;
+                }
+            }
+        }
+        const audio = new MarsAudioEngine();
+
+        /* =========================================================================
+         * 2. PROCEDURAL PBR TEXTURES GENERATOR (Albedo, Bump, Roughness)
+         * ========================================================================= */
+        function createPBRTextureSet(baseHex, noiseStrength, repeatX, repeatY, isMetal = false) {
+            const size = 256;
+            // Albedo Canvas
+            const albedoCanvas = document.createElement('canvas');
+            albedoCanvas.width = size;
+            albedoCanvas.height = size;
+            const aCtx = albedoCanvas.getContext('2d');
+            aCtx.fillStyle = baseHex;
+            aCtx.fillRect(0, 0, size, size);
+
+            // Bump & Roughness Canvas
+            const bumpCanvas = document.createElement('canvas');
+            bumpCanvas.width = size;
+            bumpCanvas.height = size;
+            const bCtx = bumpCanvas.getContext('2d');
+            bCtx.fillStyle = '#808080';
+            bCtx.fillRect(0, 0, size, size);
+
+            for (let i = 0; i < 4200; i++) {
+                const x = Math.random() * size;
+                const y = Math.random() * size;
+                const r = Math.random() * (isMetal ? 1.5 : 3.2) + 0.5;
+                const v = Math.floor((Math.random() - 0.5) * noiseStrength);
+                aCtx.fillStyle = v > 0 ? `rgba(255,210,180,${Math.abs(v)/255})` : `rgba(30,10,5,${Math.abs(v)/255})`;
+                aCtx.fillRect(x, y, r, r);
+
+                const bVal = 128 + Math.floor((Math.random() - 0.5) * (isMetal ? 70 : 180));
+                bCtx.fillStyle = `rgb(${bVal},${bVal},${bVal})`;
+                bCtx.fillRect(x, y, r, r);
+            }
+
+            if (isMetal) {
+                aCtx.strokeStyle = 'rgba(0,0,0,0.22)';
+                aCtx.lineWidth = 2;
+                for (let y = 32; y < size; y += 64) {
+                    aCtx.beginPath(); aCtx.moveTo(0, y); aCtx.lineTo(size, y); aCtx.stroke();
+                    bCtx.strokeStyle = '#333';
+                    bCtx.beginPath(); bCtx.moveTo(0, y); bCtx.lineTo(size, y); bCtx.stroke();
+                }
+            }
+
+            const map = new THREE.CanvasTexture(albedoCanvas);
+            const bumpMap = new THREE.CanvasTexture(bumpCanvas);
+            const roughnessMap = new THREE.CanvasTexture(bumpCanvas);
+            [map, bumpMap, roughnessMap].forEach(t => {
+                t.wrapS = t.wrapT = THREE.RepeatWrapping;
+                t.repeat.set(repeatX, repeatY);
+            });
+            return { map, bumpMap, roughnessMap };
+        }
+
+        /* =========================================================================
+         * 3. GLOBAL GAME STATE
+         * ========================================================================= */
+        const GRAPHICS_MODES = ['LOW', 'REALISTA', 'REALISTA PS5'];
+        let graphicsIndex = 1; // Default: REALISTA
+
+        const state = {
+            controlMode: 'MOBILE', // 'PC' or 'MOBILE'
+            started: false,
+            gameOver: false,
+            ar: 42,
+            agua: 50,
+            fome: 65,
+            vida: 100,
+            sanidade: 85,
+            gelo: 0,
+            tomates: 0,
+            batatas: 1,
+            sol: 1,
+            solTime: 2.0,
+            isStorm: false,
+            stormTimer: 0,
+            isRunning: false,
+            isDancing: false,
+            danceTimer: 0,
+            inCave: false,
+            nearGarden: false,
+            nearRadio: false,
+            totalIceMined: 0,
+            plantedCrops: [] // Array of dynamic 3D planted crop objects
+        };
+
+        /* =========================================================================
+         * 4. THREE.JS SCENE, RENDERER & EMISSIVE BLOOM COMPOSER
+         * ========================================================================= */
+        const canvas = document.getElementById('game-canvas');
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0xb84a27);
+        scene.fog = new THREE.FogExp2(0xb84a27, 0.0082);
+
+        const camera = new THREE.PerspectiveCamera(68, window.innerWidth / window.innerHeight, 0.1, 500);
+        camera.rotation.order = 'YXZ';
+        const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.12;
+
+        // Postprocessing Composer (Emissive Bloom)
+        let composer = null;
+        let bloomPass = null;
+        try {
+            if (typeof THREE.EffectComposer !== 'undefined' && typeof THREE.UnrealBloomPass !== 'undefined') {
+                composer = new THREE.EffectComposer(renderer);
+                composer.addPass(new THREE.RenderPass(scene, camera));
+                bloomPass = new THREE.UnrealBloomPass(
+                    new THREE.Vector2(window.innerWidth, window.innerHeight),
+                    0.45, // strength
+                    0.4,  // radius
+                    0.82  // threshold
+                );
+                composer.addPass(bloomPass);
+            }
+        } catch (err) {
+            console.warn('Bloom fallback active:', err);
+            composer = null;
+        }
+
+        // Lights
+        const ambientLight = new THREE.AmbientLight(0xffb085, 0.48);
+        scene.add(ambientLight);
+        const hemiLight = new THREE.HemisphereLight(0xffc79e, 0x4a1d10, 0.55);
+        scene.add(hemiLight);
+        const sunLight = new THREE.DirectionalLight(0xfff0d4, 1.85);
+        sunLight.position.set(45, 55, 30);
+        sunLight.castShadow = true;
+        sunLight.shadow.mapSize.width = 1024;
+        sunLight.shadow.mapSize.height = 1024;
+        sunLight.shadow.camera.near = 1;
+        sunLight.shadow.camera.far = 160;
+        sunLight.shadow.camera.left = -65;
+        sunLight.shadow.camera.right = 65;
+        sunLight.shadow.camera.top = 65;
+        sunLight.shadow.camera.bottom = -65;
+        scene.add(sunLight);
+
+        // Glowing Sun
+        const sunMesh = new THREE.Mesh(
+            new THREE.SphereGeometry(5.5, 24, 24),
+            new THREE.MeshBasicMaterial({ color: 0xfff5cc })
+        );
+        sunMesh.position.set(110, 95, -90);
+        scene.add(sunMesh);
+
+        // Stars
+        const starGeo = new THREE.BufferGeometry();
+        const starCount = 550;
+        const starPos = new Float32Array(starCount * 3);
+        for (let i = 0; i < starCount; i++) {
+            const theta = Math.random() * Math.PI * 2;
+            const phi = Math.acos(Math.random() * 0.9);
+            const r = 215;
+            starPos[i * 3] = r * Math.sin(phi) * Math.cos(theta);
+            starPos[i * 3 + 1] = r * Math.cos(phi) + 10;
+            starPos[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
+        }
+        starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+        const starMat = new THREE.PointsMaterial({ color: 0xffffff, size: 1.15, transparent: true, opacity: 0.0 });
+        scene.add(new THREE.Points(starGeo, starMat));
+
+        // Dust Particles
+        const dustGeo = new THREE.BufferGeometry();
+        const dustCount = 650;
+        const dustPos = new Float32Array(dustCount * 3);
+        for (let i = 0; i < dustCount; i++) {
+            dustPos[i * 3] = (Math.random() - 0.5) * 140;
+            dustPos[i * 3 + 1] = Math.random() * 18;
+            dustPos[i * 3 + 2] = (Math.random() - 0.5) * 140;
+        }
+        dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
+        const dustMat = new THREE.PointsMaterial({ color: 0xff9a66, size: 0.35, transparent: true, opacity: 0.45 });
+        const dustParticles = new THREE.Points(dustGeo, dustMat);
+        scene.add(dustParticles);
+
+        /* =========================================================================
+         * 5. BUILD MARS WORLD (PBR, INSTANCING, PLANAR REFLECTION, EMISSIVE)
+         * ========================================================================= */
+        function getTerrainHeight(x, z) {
+            return Math.sin(x * 0.065) * 1.1 + Math.cos(z * 0.07) * 1.0 + Math.sin((x + z) * 0.03) * 1.6;
+        }
+
+        // Procedural PBR Textures
+        const sandPBR = createPBRTextureSet('#b54b25', 95, 22, 22, false);
+        const rockPBR = createPBRTextureSet('#7d2f18', 110, 2, 2, false);
+        const metalPBR = createPBRTextureSet('#d8dce2', 45, 2, 4, true);
+        const cavePBR = createPBRTextureSet('#522012', 120, 4, 4, false);
+
+        // Terrain with PBR
+        const terrainGeo = new THREE.PlaneGeometry(240, 240, 68, 68);
+        terrainGeo.rotateX(-Math.PI / 2);
+        const posAttr = terrainGeo.attributes.position;
+        for (let i = 0; i < posAttr.count; i++) {
+            posAttr.setY(i, getTerrainHeight(posAttr.getX(i), posAttr.getZ(i)));
+        }
+        terrainGeo.computeVertexNormals();
+        const terrain = new THREE.Mesh(terrainGeo, new THREE.MeshStandardMaterial({
+            map: sandPBR.map,
+            bumpMap: sandPBR.bumpMap,
+            bumpScale: 0.35,
+            roughnessMap: sandPBR.roughnessMap,
+            roughness: 0.9,
+            metalness: 0.04
+        }));
+        terrain.receiveShadow = true;
+        scene.add(terrain);
+
+        // Crashed Rocket (PBR Metal + Emissive Engine Glow)
+        const rocketGroup = new THREE.Group();
+        const rocketBody = new THREE.Mesh(
+            new THREE.CylinderGeometry(1.4, 1.9, 9.5, 16),
+            new THREE.MeshStandardMaterial({
+                map: metalPBR.map,
+                bumpMap: metalPBR.bumpMap,
+                bumpScale: 0.08,
+                metalness: 0.72,
+                roughness: 0.3
+            })
+        );
+        rocketBody.castShadow = true;
+        rocketBody.receiveShadow = true;
+        rocketGroup.add(rocketBody);
+
+        const rocketNose = new THREE.Mesh(
+            new THREE.ConeGeometry(1.4, 3.2, 16),
+            new THREE.MeshStandardMaterial({ color: 0xdc2626, metalness: 0.45, roughness: 0.35 })
+        );
+        rocketNose.position.y = 6.3;
+        rocketNose.castShadow = true;
+        rocketGroup.add(rocketNose);
+
+        // Emissive thruster glow ring for Bloom
+        const engineGlow = new THREE.Mesh(
+            new THREE.CylinderGeometry(1.3, 1.5, 0.5, 16),
+            new THREE.MeshStandardMaterial({
+                color: 0xff9900,
+                emissive: 0xff5500,
+                emissiveIntensity: 2.2,
+                roughness: 0.2
+            })
+        );
+        engineGlow.position.y = -4.9;
+        rocketGroup.add(engineGlow);
+
+        for (let i = 0; i < 3; i++) {
+            const fin = new THREE.Mesh(
+                new THREE.BoxGeometry(0.25, 2.5, 2.2),
+                new THREE.MeshStandardMaterial({ color: 0x991b1b, metalness: 0.5, roughness: 0.45 })
+            );
+            const angle = (i * Math.PI * 2) / 3;
+            fin.position.set(Math.cos(angle) * 2.1, -3.5, Math.sin(angle) * 2.1);
+            fin.rotation.y = -angle;
+            fin.castShadow = true;
+            rocketGroup.add(fin);
+        }
+        rocketGroup.position.set(-8, getTerrainHeight(-8, -10) + 2.8, -10);
+        rocketGroup.rotation.z = 0.62;
+        rocketGroup.rotation.x = 0.2;
+        scene.add(rocketGroup);
+
+        // Cave Shelter (Caverna) + PLANAR REFLECTION WATER POOL
+        const cavePos = new THREE.Vector3(24, getTerrainHeight(24, -18), -18);
+        const caveGroup = new THREE.Group();
+        const caveArch = new THREE.Mesh(
+            new THREE.CylinderGeometry(7, 8, 12, 14, 1, true, 0, Math.PI),
+            new THREE.MeshStandardMaterial({
+                map: cavePBR.map,
+                bumpMap: cavePBR.bumpMap,
+                bumpScale: 0.5,
+                roughness: 0.96,
+                side: THREE.DoubleSide
+            })
+        );
+        caveArch.rotation.z = Math.PI / 2;
+        caveArch.rotation.y = Math.PI / 2;
+        caveArch.scale.set(1.2, 0.9, 1.1);
+        caveArch.castShadow = true;
+        caveArch.receiveShadow = true;
+        caveGroup.add(caveArch);
+
+        // Cave Emissive Lantern
+        const caveGlow = new THREE.PointLight(0xff8c42, 1.6, 20);
+        caveGlow.position.set(0, 3.2, 0);
+        caveGroup.add(caveGlow);
+        const caveLamp = new THREE.Mesh(
+            new THREE.SphereGeometry(0.35, 12, 12),
+            new THREE.MeshStandardMaterial({ color: 0xffddaa, emissive: 0xff7722, emissiveIntensity: 2.0 })
+        );
+        caveLamp.position.set(0, 3.5, 0);
+        caveGroup.add(caveLamp);
+
+        // Planar Reflection Pool (Melted ice water inside the cave)
+        let planarReflector = null;
+        try {
+            if (typeof THREE.Reflector !== 'undefined') {
+                planarReflector = new THREE.Reflector(new THREE.CircleGeometry(4.2, 24), {
+                    clipBias: 0.003,
+                    textureWidth: 512,
+                    textureHeight: 512,
+                    color: 0x5588aa
+                });
+                planarReflector.rotation.x = -Math.PI / 2;
+                planarReflector.position.set(0, 0.28, 0);
+                caveGroup.add(planarReflector);
+            } else {
+                const fallbackWater = new THREE.Mesh(
+                    new THREE.CircleGeometry(4.2, 24),
+                    new THREE.MeshStandardMaterial({ color: 0x38bdf8, metalness: 0.92, roughness: 0.08 })
+                );
+                fallbackWater.rotation.x = -Math.PI / 2;
+                fallbackWater.position.set(0, 0.28, 0);
+                caveGroup.add(fallbackWater);
+            }
+        } catch (err) {
+            console.warn('Planar reflector fallback:', err);
+        }
+        caveGroup.position.copy(cavePos);
+        scene.add(caveGroup);
+
+        // Greenhouse / Garden (Batata & Tomate) + Reflective Solar Panel
+        const gardenPos = new THREE.Vector3(-12, getTerrainHeight(-12, 12), 12);
+        const gardenGroup = new THREE.Group();
+        const soilBed = new THREE.Mesh(
+            new THREE.BoxGeometry(7, 0.6, 5),
+            new THREE.MeshStandardMaterial({ map: cavePBR.map, color: 0x4b2a18, roughness: 1.0 })
+        );
+        soilBed.receiveShadow = true;
+        gardenGroup.add(soilBed);
+
+        // Greenhouse glowing lamp for Bloom
+        const growLamp = new THREE.Mesh(
+            new THREE.BoxGeometry(2.4, 0.15, 0.35),
+            new THREE.MeshStandardMaterial({ color: 0xaaffcc, emissive: 0x22ff88, emissiveIntensity: 1.8 })
+        );
+        growLamp.position.set(0, 2.8, 0);
+        gardenGroup.add(growLamp);
+
+        const cropMeshes = [];
+        for (let i = 0; i < 6; i++) {
+            const crop = new THREE.Mesh(
+                new THREE.SphereGeometry(0.45, 10, 10),
+                new THREE.MeshStandardMaterial({ color: i % 2 === 0 ? 0x22c55e : 0xef4444, roughness: 0.7 })
+            );
+            crop.position.set((i % 3 - 1) * 1.9, 0.45, (Math.floor(i / 3) - 0.5) * 1.8);
+            crop.scale.setScalar(0.1);
+            gardenGroup.add(crop);
+            cropMeshes.push(crop);
+        }
+        gardenGroup.position.copy(gardenPos);
+        scene.add(gardenGroup);
+
+        // Radio Tower + Emissive Bloom Beacon
+        const radioPos = new THREE.Vector3(6, getTerrainHeight(6, 16), 16);
+        const towerGroup = new THREE.Group();
+        const pole = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.18, 0.5, 13, 8),
+            new THREE.MeshStandardMaterial({ map: metalPBR.map, metalness: 0.85, roughness: 0.25 })
+        );
+        pole.position.y = 6.5;
+        pole.castShadow = true;
+        towerGroup.add(pole);
+
+        const dish = new THREE.Mesh(
+            new THREE.SphereGeometry(1.8, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2),
+            new THREE.MeshStandardMaterial({ color: 0xf3f4f6, side: THREE.DoubleSide, metalness: 0.4 })
+        );
+        dish.position.set(0, 11.5, 0.5);
+        dish.rotation.x = Math.PI * 0.65;
+        towerGroup.add(dish);
+
+        const beacon = new THREE.Mesh(
+            new THREE.SphereGeometry(0.38, 12, 12),
+            new THREE.MeshStandardMaterial({ color: 0xff3300, emissive: 0xff2200, emissiveIntensity: 3.0 })
+        );
+        beacon.position.y = 13.3;
+        towerGroup.add(beacon);
+        towerGroup.position.copy(radioPos);
+        scene.add(towerGroup);
+
+        // Ice Deposits (Emissive cyan crystals)
+        const iceDeposits = [];
+        const iceCoords = [
+            [-20, -24], [12, -26], [-26, 4], [28, 10], [-4, -30], [18, 22], [-22, 24]
+        ];
+        iceCoords.forEach(([x, z]) => {
+            const mesh = new THREE.Mesh(
+                new THREE.DodecahedronGeometry(1.35, 0),
+                new THREE.MeshStandardMaterial({
+                    color: 0x7dd3fc,
+                    emissive: 0x0ea5e9,
+                    emissiveIntensity: 1.45,
+                    roughness: 0.12,
+                    metalness: 0.25
+                })
+            );
+            mesh.position.set(x, getTerrainHeight(x, z) + 0.7, z);
+            mesh.castShadow = true;
+            scene.add(mesh);
+            iceDeposits.push({ mesh, hp: 3, active: true });
+        });
+
+        // INSTANCING (Instanciamento): 260 rocks + pebbles via THREE.InstancedMesh
+        const rockCount = 260;
+        const rockGeo = new THREE.DodecahedronGeometry(1, 0);
+        const rockMat = new THREE.MeshStandardMaterial({
+            map: rockPBR.map,
+            bumpMap: rockPBR.bumpMap,
+            bumpScale: 0.25,
+            roughness: 0.92
+        });
+        const instancedRocks = new THREE.InstancedMesh(rockGeo, rockMat, rockCount);
+        instancedRocks.castShadow = true;
+        instancedRocks.receiveShadow = true;
+        const dummy = new THREE.Object3D();
+        for (let i = 0; i < rockCount; i++) {
+            const x = (Math.random() - 0.5) * 190;
+            const z = (Math.random() - 0.5) * 190;
+            if (Math.hypot(x, z) < 7) continue;
+            const s = 0.25 + Math.pow(Math.random(), 2.2) * 2.6;
+            dummy.position.set(x, getTerrainHeight(x, z) + s * 0.28, z);
+            dummy.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, Math.random() * Math.PI);
+            dummy.scale.set(s * (0.8 + Math.random() * 0.5), s * (0.5 + Math.random() * 0.6), s * (0.8 + Math.random() * 0.5));
+            dummy.updateMatrix();
+            instancedRocks.setMatrixAt(i, dummy.matrix);
+        }
+        instancedRocks.instanceMatrix.needsUpdate = true;
+        scene.add(instancedRocks);
+
+        // First-Person Shovel (Pá)
+        const shovelGroup = new THREE.Group();
+        const handle = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.03, 0.03, 0.9, 8),
+            new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.7 })
+        );
+        const blade = new THREE.Mesh(
+            new THREE.BoxGeometry(0.22, 0.28, 0.03),
+            new THREE.MeshStandardMaterial({ map: metalPBR.map, metalness: 0.9, roughness: 0.2 })
+        );
+        blade.position.y = -0.5;
+        shovelGroup.add(handle, blade);
+        shovelGroup.position.set(0.45, -0.35, -0.65);
+        shovelGroup.rotation.set(0.4, -0.3, 0.2);
+        camera.add(shovelGroup);
+        scene.add(camera);
+
+        /* =========================================================================
+         * 6. GRAPHICS QUALITY PRESETS (LOW / REALISTA / REALISTA PS5)
+         * ========================================================================= */
+        function applyGraphicsQuality(mode) {
+            if (mode === 'LOW') {
+                renderer.shadowMap.enabled = false;
+                renderer.setPixelRatio(1);
+                renderer.toneMapping = THREE.LinearToneMapping;
+                renderer.toneMappingExposure = 1.0;
+                scene.fog.density = 0.004;
+                dustParticles.visible = false;
+                if (planarReflector) planarReflector.visible = false;
+                if (bloomPass) bloomPass.strength = 0.0;
+            } else if (mode === 'REALISTA') {
+                renderer.shadowMap.enabled = true;
+                renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+                renderer.toneMapping = THREE.ACESFilmicToneMapping;
+                renderer.toneMappingExposure = 1.12;
+                scene.fog.density = 0.0082;
+                dustParticles.visible = true;
+                dustMat.size = 0.34;
+                sunLight.intensity = 1.85;
+                if (planarReflector) planarReflector.visible = true;
+                if (bloomPass) bloomPass.strength = 0.42;
+            } else { // REALISTA PS5
+                renderer.shadowMap.enabled = true;
+                renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+                renderer.toneMapping = THREE.ACESFilmicToneMapping;
+                renderer.toneMappingExposure = 1.28;
+                scene.fog.density = 0.01;
+                dustParticles.visible = true;
+                dustMat.size = 0.48;
+                sunLight.intensity = 2.4;
+                if (planarReflector) planarReflector.visible = true;
+                if (bloomPass) bloomPass.strength = 0.78;
+            }
+            document.getElementById('menu-graphics-status').textContent = mode;
+            document.getElementById('btn-hud-graphics').textContent = mode;
+        }
+        applyGraphicsQuality(GRAPHICS_MODES[graphicsIndex]);
+
+        /* =========================================================================
+         * 7. CONTROL MODES (MODO PC vs MODO MOBILE)
+         * ========================================================================= */
+        function setControlMode(mode) {
+            state.controlMode = mode;
+            const pcBtn = document.getElementById('mode-pc');
+            const mobBtn = document.getElementById('mode-mobile');
+            const hint = document.getElementById('menu-controls-hint');
+            const mobileControls = document.getElementById('mobile-controls');
+            const pcHints = document.getElementById('pc-hints');
+            const pcPlantBtn = document.getElementById('btn-plantar-pc');
+            const hudModeBtn = document.getElementById('btn-hud-mode');
+
+            if (mode === 'PC') {
+                pcBtn.classList.add('selected');
+                mobBtn.classList.remove('selected');
+                hint.textContent = '💻 PC: WASD mover • Mouse olhar • Shift correr • Espaço pular • E cavar/colher • P plantar • Q ar • R rádio • B dançar.';
+                mobileControls.classList.add('hidden');
+                pcHints.classList.remove('hidden');
+                pcPlantBtn.classList.remove('hidden');
+                pcPlantBtn.classList.add('flex');
+                hudModeBtn.textContent = '💻 PC';
+            } else {
+                mobBtn.classList.add('selected');
+                pcBtn.classList.remove('selected');
+                hint.textContent = '📱 Celular: Analógico à esquerda + botões de ação à direita + arraste a tela para olhar.';
+                mobileControls.classList.remove('hidden');
+                pcHints.classList.add('hidden');
+                pcPlantBtn.classList.add('hidden');
+                pcPlantBtn.classList.remove('flex');
+                hudModeBtn.textContent = '📱 MOBILE';
+            }
+        }
+
+        document.getElementById('mode-pc').addEventListener('click', () => { audio.init(); audio.playBeep(700, 0.06); setControlMode('PC'); });
+        document.getElementById('mode-mobile').addEventListener('click', () => { audio.init(); audio.playBeep(700, 0.06); setControlMode('MOBILE'); });
+        document.getElementById('btn-hud-mode').addEventListener('click', () => {
+            audio.init();
+            audio.playBeep(680, 0.06);
+            setControlMode(state.controlMode === 'PC' ? 'MOBILE' : 'PC');
+        });
+
+        /* =========================================================================
+         * 8. PLAYER MOVEMENT, JUMP, HARDENED CAMERA & MULTI-TOUCH JOYSTICK
+         * ========================================================================= */
+        let camYaw = 0;
+        let camPitch = 0;
+        const PITCH_MIN = -Math.PI / 2 + 0.08;
+        const PITCH_MAX = Math.PI / 2 - 0.08;
+
+        const player = {
+            pos: new THREE.Vector3(0, getTerrainHeight(0, 0) + 1.85, 0),
+            speed: 8.5,
+            vy: 0,
+            onGround: true,
+            shovelSwing: 0
+        };
+
+        function clampPitch(val) {
+            return Math.max(PITCH_MIN, Math.min(PITCH_MAX, val));
+        }
+
+        function applyCameraRotation() {
+            camera.rotation.order = 'YXZ';
+            camera.rotation.y = camYaw;
+            camera.rotation.x = camPitch;
+            camera.rotation.z = 0;
+        }
+
+        const keys = {};
+        window.addEventListener('keydown', e => {
+            keys[e.code] = true;
+            if (!state.started) return;
+            if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') state.isRunning = true;
+            if (e.code === 'Space') triggerJump();
+            if (e.code === 'KeyE') {
+                if (!tryHarvestNearbyCrop()) performMine();
+            }
+            if (e.code === 'KeyQ') useOxygenAndIce();
+            if (e.code === 'KeyF' || e.code === 'KeyP') {
+                if (!tryHarvestNearbyCrop()) togglePlantPanel();
+            }
+            if (e.code === 'KeyB') triggerDance();
+            if (e.code === 'KeyR') toggleRadio();
+        });
+        window.addEventListener('keyup', e => {
+            keys[e.code] = false;
+            if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') state.isRunning = false;
+        });
+
+        function triggerJump() {
+            if (player.onGround) {
+                player.vy = 6.2; // Low Mars gravity jump!
+                player.onGround = false;
+                audio.playBeep(280, 0.08, 'sine', 0.09);
+            }
+        }
+
+        // Virtual Joystick
+        const joystickZone = document.getElementById('joystick-zone');
+        const joystickKnob = document.getElementById('joystick-knob');
+        let joyVec = { x: 0, y: 0 };
+        let joyTouchId = null;
+        let lookTouchId = null;
+        let lastLook = { x: 0, y: 0 };
+        let mouseDragging = false;
+        let lastMouse = { x: 0, y: 0 };
+
+        function updateJoystick(clientX, clientY) {
+            const rect = joystickZone.getBoundingClientRect();
+            const cx = rect.left + rect.width / 2;
+            const cy = rect.top + rect.height / 2;
+            let dx = clientX - cx;
+            let dy = clientY - cy;
+            const maxR = rect.width * 0.38;
+            const dist = Math.hypot(dx, dy);
+            if (dist > maxR && dist > 0) {
+                dx = (dx / dist) * maxR;
+                dy = (dy / dist) * maxR;
+            }
+            joystickKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+            joyVec.x = maxR > 0 ? dx / maxR : 0;
+            joyVec.y = maxR > 0 ? dy / maxR : 0;
+        }
+
+        function resetJoystick() {
+            joyTouchId = null;
+            joyVec = { x: 0, y: 0 };
+            joystickKnob.style.transform = 'translate(0px, 0px)';
+        }
+
+        joystickZone.addEventListener('touchstart', e => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (joyTouchId !== null) return;
+            const t = e.changedTouches[0];
+            if (!t) return;
+            joyTouchId = t.identifier;
+            updateJoystick(t.clientX, t.clientY);
+        }, { passive: false });
+
+        canvas.addEventListener('touchstart', e => {
+            if (!state.started) return;
+            e.preventDefault();
+            for (const t of e.changedTouches) {
+                if (t.identifier !== joyTouchId && lookTouchId === null) {
+                    lookTouchId = t.identifier;
+                    lastLook = { x: t.clientX, y: t.clientY };
+                    break;
+                }
+            }
+        }, { passive: false });
+
+        window.addEventListener('touchmove', e => {
+            let handled = false;
+            for (const t of e.changedTouches) {
+                if (t.identifier === joyTouchId) {
+                    updateJoystick(t.clientX, t.clientY);
+                    handled = true;
+                } else if (t.identifier === lookTouchId && state.started) {
+                    const dx = t.clientX - lastLook.x;
+                    const dy = t.clientY - lastLook.y;
+                    if (Number.isFinite(dx) && Number.isFinite(dy)) {
+                        camYaw -= dx * 0.0052;
+                        camPitch = clampPitch(camPitch - dy * 0.0044);
+                    }
+                    lastLook = { x: t.clientX, y: t.clientY };
+                    handled = true;
+                }
+            }
+            if (handled && e.cancelable) e.preventDefault();
+        }, { passive: false });
+
+        function handleTouchEndOrCancel(e) {
+            for (const t of e.changedTouches) {
+                if (t.identifier === joyTouchId) {
+                    resetJoystick();
+                }
+                if (t.identifier === lookTouchId) {
+                    lookTouchId = null;
+                }
+            }
+        }
+        window.addEventListener('touchend', handleTouchEndOrCancel, { passive: true });
+        window.addEventListener('touchcancel', handleTouchEndOrCancel, { passive: true });
+
+        // PC Mode: Pointer Lock + Click-and-Drag Fallback
+        canvas.addEventListener('click', () => {
+            if (!state.started || state.controlMode !== 'PC') return;
+            try {
+                if (document.pointerLockElement !== canvas && canvas.requestPointerLock) {
+                    const res = canvas.requestPointerLock();
+                    if (res && typeof res.catch === 'function') res.catch(() => {});
+                }
+            } catch (_) {
+                // Fallback drag will still work seamlessly
+            }
+        });
+
+        canvas.addEventListener('mousedown', e => {
+            if (!state.started) return;
+            mouseDragging = true;
+            lastMouse = { x: e.clientX, y: e.clientY };
+        });
+        window.addEventListener('mousemove', e => {
+            if (!state.started) return;
+            if (document.pointerLockElement === canvas) {
+                const mx = Number.isFinite(e.movementX) ? e.movementX : 0;
+                const my = Number.isFinite(e.movementY) ? e.movementY : 0;
+                camYaw -= mx * 0.003;
+                camPitch = clampPitch(camPitch - my * 0.0028);
+            } else if (mouseDragging) {
+                const dx = e.clientX - lastMouse.x;
+                const dy = e.clientY - lastMouse.y;
+                if (Number.isFinite(dx) && Number.isFinite(dy)) {
+                    camYaw -= dx * 0.0042;
+                    camPitch = clampPitch(camPitch - dy * 0.0038);
+                }
+                lastMouse = { x: e.clientX, y: e.clientY };
+            }
+        });
+        window.addEventListener('mouseup', () => { mouseDragging = false; });
+        window.addEventListener('blur', () => {
+            mouseDragging = false;
+            resetJoystick();
+            lookTouchId = null;
+        });
+
+        canvas.addEventListener('touchstart', e => {
+            if (!state.started) return;
+            const t = e.changedTouches[0];
+            if (lookTouchId === null) {
+                lookTouchId = t.identifier;
+                lastLook = { x: t.clientX, y: t.clientY };
+            }
+        }, { passive: true });
+
+        canvas.addEventListener('mousedown', e => {
+            if (!state.started) return;
+            mouseDragging = true;
+            lastLook = { x: e.clientX, y: e.clientY };
+        });
+        window.addEventListener('mousemove', e => {
+            if (!state.started) return;
+            if (document.pointerLockElement === canvas) {
+                player.yaw -= e.movementX * 0.003;
+                player.pitch = Math.max(-1.1, Math.min(1.1, player.pitch - e.movementY * 0.0028));
+            } else if (mouseDragging) {
+                const dx = e.clientX - lastLook.x;
+                const dy = e.clientY - lastLook.y;
+                player.yaw -= dx * 0.004;
+                player.pitch = Math.max(-1.1, Math.min(1.1, player.pitch - dy * 0.0035));
+                lastLook = { x: e.clientX, y: e.clientY };
+            }
+        });
+        window.addEventListener('mouseup', () => { mouseDragging = false; });
+
+        /* =========================================================================
+         * 9. GAMEPLAY ACTIONS, 3D PLANTING SYSTEM & UI WIRING
+         * ========================================================================= */
+        const plantPanel = document.getElementById('plant-panel');
+        function togglePlantPanel() {
+            audio.playBeep(620, 0.07);
+            document.getElementById('plant-panel-food').textContent = state.tomates + state.batatas;
+            plantPanel.classList.toggle('hidden');
+        }
+
+        function createCrop3D(type, x, z) {
+            const y = getTerrainHeight(x, z);
+            const group = new THREE.Group();
+            group.position.set(x, y, z);
+
+            // Soil mound
+            const mound = new THREE.Mesh(
+                new THREE.SphereGeometry(0.65, 10, 8, 0, Math.PI * 2, 0, Math.PI / 2),
+                new THREE.MeshStandardMaterial({ map: cavePBR.map, color: 0x3b1f12, roughness: 1.0 })
+            );
+            mound.scale.set(1, 0.45, 1);
+            mound.receiveShadow = true;
+            group.add(mound);
+
+            // Stage 1: Small green sprout
+            const stage1 = new THREE.Group();
+            const sproutStem = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.03, 0.04, 0.35, 6),
+                new THREE.MeshStandardMaterial({ color: 0x4ade80, roughness: 0.7 })
+            );
+            sproutStem.position.y = 0.25;
+            const leafA = new THREE.Mesh(
+                new THREE.SphereGeometry(0.11, 6, 6),
+                new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.6 })
+            );
+            leafA.scale.set(1.5, 0.4, 0.8);
+            leafA.position.set(0.12, 0.38, 0);
+            const leafB = leafA.clone();
+            leafB.position.set(-0.12, 0.38, 0);
+            stage1.add(sproutStem, leafA, leafB);
+            group.add(stage1);
+
+            // Stage 2: Growing leafy plant
+            const stage2 = new THREE.Group();
+            const bush = new THREE.Mesh(
+                new THREE.DodecahedronGeometry(0.42, 0),
+                new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.75 })
+            );
+            bush.position.y = 0.48;
+            bush.scale.set(1.1, 0.9, 1.1);
+            stage2.add(bush);
+            stage2.visible = false;
+            group.add(stage2);
+
+            // Stage 3: Mature crop (Tomatoes or Potatoes)
+            const stage3 = new THREE.Group();
+            const matureBush = new THREE.Mesh(
+                new THREE.DodecahedronGeometry(0.55, 0),
+                new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.72 })
+            );
+            matureBush.position.y = 0.62;
+            matureBush.scale.set(1.25, 1.0, 1.25);
+            stage3.add(matureBush);
+
+            if (type === 'TOMATE') {
+                const tomMat = new THREE.MeshStandardMaterial({
+                    color: 0xff2222,
+                    emissive: 0xcc1100,
+                    emissiveIntensity: 0.85,
+                    roughness: 0.3
+                });
+                const offsets = [[0.35, 0.7, 0.25], [-0.32, 0.65, 0.28], [0.1, 0.88, -0.3], [-0.25, 0.55, -0.32]];
+                offsets.forEach(([ox, oy, oz]) => {
+                    const t = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 10), tomMat);
+                    t.position.set(ox, oy, oz);
+                    stage3.add(t);
+                });
+            } else {
+                const potMat = new THREE.MeshStandardMaterial({
+                    color: 0xd9a05b,
+                    emissive: 0x6b4214,
+                    emissiveIntensity: 0.35,
+                    roughness: 0.85
+                });
+                const offsets = [[0.38, 0.22, 0.28], [-0.36, 0.22, 0.25], [0.15, 0.2, -0.4], [-0.22, 0.24, -0.35]];
+                offsets.forEach(([ox, oy, oz]) => {
+                    const p = new THREE.Mesh(new THREE.SphereGeometry(0.17, 8, 8), potMat);
+                    p.scale.set(1.3, 0.85, 0.95);
+                    p.position.set(ox, oy, oz);
+                    stage3.add(p);
+                });
+            }
+            stage3.visible = false;
+            group.add(stage3);
+
+            scene.add(group);
+            return { type, group, stage1, stage2, stage3, growth: 0, stage: 1, mature: false };
+        }
+
+        function plantCrop(type) {
+            if (state.agua < 10) {
+                audio.playBeep(220, 0.14, 'sawtooth', 0.1);
+                showToast('⚠️ Água insuficiente! Precisa de 10% de ÁGUA.');
+                return;
+            }
+            state.agua = Math.max(0, state.agua - 10);
+            const dist = 3.2;
+            const px = Math.max(-72, Math.min(72, player.pos.x - Math.sin(camYaw) * dist));
+            const pz = Math.max(-72, Math.min(72, player.pos.z - Math.cos(camYaw) * dist));
+            const crop = createCrop3D(type, px, pz);
+            state.plantedCrops.push(crop);
+            plantPanel.classList.add('hidden');
+            audio.playRefill();
+            showToast(type === 'TOMATE' ? '🍅 Tomate plantado! (-10% Água)' : '🥔 Batata plantada! (-10% Água)');
+        }
+
+        function tryHarvestNearbyCrop() {
+            for (let i = state.plantedCrops.length - 1; i >= 0; i--) {
+                const c = state.plantedCrops[i];
+                if (c.mature && c.group.position.distanceTo(player.pos) < 5.0) {
+                    scene.remove(c.group);
+                    state.plantedCrops.splice(i, 1);
+                    if (c.type === 'TOMATE') {
+                        state.tomates += 2;
+                        state.fome = Math.min(100, state.fome + 22);
+                        state.vida = Math.min(100, state.vida + 15);
+                        state.ar = Math.min(100, state.ar + 8);
+                        showToast('🍅 Colheu Tomates! +2 Estoque, +Fome, +Vida, +8% AR!');
+                    } else {
+                        state.batatas += 2;
+                        state.fome = Math.min(100, state.fome + 28);
+                        state.vida = Math.min(100, state.vida + 12);
+                        state.ar = Math.min(100, state.ar + 6);
+                        showToast('🥔 Colheu Batatas! +2 Estoque, +Fome, +Vida, +6% AR!');
+                    }
+                    audio.playRefill();
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        function eatFromInventory() {
+            if (state.batatas > 0) {
+                state.batatas--;
+                state.fome = Math.min(100, state.fome + 35);
+                state.vida = Math.min(100, state.vida + 10);
+                audio.playRefill();
+                showToast('🥔 Comeu Batata! +35% FOME.');
+            } else if (state.tomates > 0) {
+                state.tomates--;
+                state.fome = Math.min(100, state.fome + 28);
+                state.agua = Math.min(100, state.agua + 12);
+                audio.playRefill();
+                showToast('🍅 Comeu Tomate! +28% FOME, +12% ÁGUA.');
+            } else {
+                showToast('⚠️ Sem legumes! Plante Tomate ou Batata.');
+            }
+            document.getElementById('plant-panel-food').textContent = state.tomates + state.batatas;
+        }
+
+        let toastTimeout = null;
+        function showToast(text) {
+            const el = document.getElementById('toast-msg');
+            el.textContent = text;
+            el.style.opacity = '1';
+            clearTimeout(toastTimeout);
+            toastTimeout = setTimeout(() => { el.style.opacity = '0'; }, 2800);
+        }
+
+        function performMine() {
+            if (tryHarvestNearbyCrop()) return;
+            audio.playMineHit();
+            player.shovelSwing = 1.0;
+            const flash = document.getElementById('hit-flash');
+            flash.style.opacity = '1';
+            setTimeout(() => { flash.style.opacity = '0'; }, 90);
+
+            let hitIce = false;
+            iceDeposits.forEach(dep => {
+                if (!dep.active) return;
+                if (dep.mesh.position.distanceTo(player.pos) < 5.5) {
+                    hitIce = true;
+                    dep.hp--;
+                    dep.mesh.scale.multiplyScalar(0.85);
+                    if (dep.hp <= 0) {
+                        dep.active = false;
+                        dep.mesh.visible = false;
+                        state.gelo += 2;
+                        state.totalIceMined += 2;
+                        showToast('🧊 +2 Gelo coletado! Use USAR AR (Q).');
+                    } else {
+                        showToast('⛏️ Quebrando gelo... continue batendo!');
+                    }
+                }
+            });
+            if (!hitIce) {
+                showToast('⛏️ Use a pá perto dos cristais azuis de GELO ou legumes prontos.');
+            }
+        }
+
+        function useOxygenAndIce() {
+            if (state.gelo > 0) {
+                state.gelo--;
+                state.agua = Math.min(100, state.agua + 28);
+                state.ar = Math.min(100, state.ar + 32);
+                audio.playRefill();
+                showToast('💨 Gelo convertido! +32% AR e +28% ÁGUA.');
+            } else if (state.agua >= 20) {
+                state.agua -= 20;
+                state.ar = Math.min(100, state.ar + 22);
+                audio.playRefill();
+                showToast('💨 Eletrólise da água! +22% AR.');
+            } else {
+                audio.playBeep(220, 0.15, 'sawtooth', 0.1);
+                showToast('⚠️ Sem gelo! Procure os cristais azuis.');
+            }
+        }
+
+        function plantOrEat() {
+            if (state.nearGarden) {
+                if (state.plantedCount === 0) {
+                    state.plantedCount = 1;
+                    state.cropGrowth = 0;
+                    audio.playRefill();
+                    showToast('🌱 Batata e Tomate plantados!');
+                } else if (state.harvestReady) {
+                    state.harvestReady = false;
+                    state.plantedCount = 0;
+                    state.comida += 2;
+                    cropMeshes.forEach(c => c.scale.setScalar(0.1));
+                    audio.playRefill();
+                    showToast('🥔🍅 Você colheu +2 Batata/Tomate!');
+                } else {
+                    showToast('🌱 A plantação ainda está crescendo...');
+                }
+            } else if (state.comida > 0) {
+                state.comida--;
+                state.fome = Math.min(100, state.fome + 35);
+                state.vida = Math.min(100, state.vida + 10);
+                audio.playRefill();
+                showToast('🥔 Comeu batata/tomate! +35% FOME.');
+            } else {
+                showToast('Vá até a horta marrom para plantar batata/tomate!');
+            }
+        }
+
+        function triggerDance() {
+            state.isDancing = true;
+            state.danceTimer = 2.6;
+            state.sanidade = Math.min(100, state.sanidade + 12);
+            audio.playDanceBeat();
+            showToast('🕺 Passinho no solo marciano! +12% MENTE.');
+        }
+
+        const radioPanel = document.getElementById('radio-panel');
+        function toggleRadio() {
+            audio.playBeep(600, 0.08);
+            radioPanel.classList.toggle('hidden');
+        }
+
+        document.getElementById('btn-play').addEventListener('click', () => {
+            audio.init();
+            audio.playBeep(980, 0.14, 'sine', 0.2);
+            document.getElementById('menu-screen').classList.add('hidden');
+            document.getElementById('hud-layer').classList.remove('hidden');
+            state.started = true;
+            setControlMode(state.controlMode);
+            showToast(`🚀 Modo ${state.controlMode} ativado! Procure GELO e a CAVERNA.`);
+        });
+
+        function toggleAudio() {
+            audio.init();
+            audio.setEnabled(!audio.enabled);
+            const label = audio.enabled ? 'ON' : 'OFF';
+            document.getElementById('menu-audio-status').textContent = label;
+            document.getElementById('menu-audio-status').className = audio.enabled ? 'text-green-400 font-bold' : 'text-red-400 font-bold';
+            document.getElementById('btn-hud-audio').textContent = audio.enabled ? '🔊 ON' : '🔇 OFF';
+            if (audio.enabled) audio.playBeep(660, 0.08);
+        }
+        document.getElementById('btn-audio-menu').addEventListener('click', toggleAudio);
+        document.getElementById('btn-hud-audio').addEventListener('click', toggleAudio);
+
+        function cycleGraphics() {
+            audio.init();
+            audio.playBeep(740, 0.07);
+            graphicsIndex = (graphicsIndex + 1) % GRAPHICS_MODES.length;
+            applyGraphicsQuality(GRAPHICS_MODES[graphicsIndex]);
+        }
+        document.getElementById('btn-graphics').addEventListener('click', cycleGraphics);
+        document.getElementById('btn-hud-graphics').addEventListener('click', cycleGraphics);
+
+        const btnCorrer = document.getElementById('btn-correr');
+        btnCorrer.addEventListener('touchstart', e => { e.preventDefault(); state.isRunning = true; btnCorrer.classList.add('active-hold'); });
+        btnCorrer.addEventListener('touchend', () => { state.isRunning = false; btnCorrer.classList.remove('active-hold'); });
+        btnCorrer.addEventListener('mousedown', () => { state.isRunning = true; btnCorrer.classList.add('active-hold'); });
+        btnCorrer.addEventListener('mouseup', () => { state.isRunning = false; btnCorrer.classList.remove('active-hold'); });
+
+        document.getElementById('btn-bater').addEventListener('click', performMine);
+        document.getElementById('btn-pular').addEventListener('click', triggerJump);
+        document.getElementById('btn-usar-ar').addEventListener('click', useOxygenAndIce);
+        document.getElementById('btn-dancar').addEventListener('click', triggerDance);
+        document.getElementById('btn-plantar').addEventListener('click', togglePlantPanel);
+        document.getElementById('btn-plantar-pc').addEventListener('click', togglePlantPanel);
+        document.getElementById('btn-close-plant').addEventListener('click', () => plantPanel.classList.add('hidden'));
+        document.getElementById('btn-select-tomate').addEventListener('click', () => plantCrop('TOMATE'));
+        document.getElementById('btn-select-batata').addEventListener('click', () => plantCrop('BATATA'));
+        document.getElementById('btn-eat-crop').addEventListener('click', eatFromInventory);
+        document.getElementById('btn-colher-float').addEventListener('click', tryHarvestNearbyCrop);
+        document.getElementById('btn-radio').addEventListener('click', toggleRadio);
+        document.getElementById('btn-close-radio').addEventListener('click', () => radioPanel.classList.add('hidden'));
+
+        const earthMsgs = [
+            '"Base Rio-SP: Tempestade detectada no setor oeste. Abrigue-se na caverna!"',
+            '"Terra: Suas batatas e tomates precisam de cuidado. Mantenha a calma!"',
+            '"Equipe Brasil: Estamos orgulhosos de você! Converta gelo em ar sempre que possível."'
+        ];
+        document.querySelectorAll('.radio-ch').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const ch = parseInt(btn.dataset.ch, 10);
+                audio.init();
+                audio.setRadioChannel(ch);
+                if (ch >= 0) {
+                    document.getElementById('radio-message').textContent = earthMsgs[ch % earthMsgs.length];
+                    showToast('📻 Rádio sintonizado!');
+                } else {
+                    showToast('📻 Rádio desligado.');
+                }
+            });
+        });
+
+        document.getElementById('btn-reset').addEventListener('click', () => location.reload());
+
+        function handleViewportResize() {
+            const w = Math.max(1, window.innerWidth);
+            const h = Math.max(1, window.innerHeight);
+            camera.aspect = w / h;
+            camera.updateProjectionMatrix();
+            renderer.setSize(w, h);
+            if (composer) {
+                try {
+                    composer.setSize(w, h);
+                } catch (_) {}
+            }
+        }
+        window.addEventListener('resize', handleViewportResize);
+        window.addEventListener('orientationchange', () => {
+            setTimeout(handleViewportResize, 120);
+        });
+
+        /* =========================================================================
+         * 10. MAIN LOOP
+         * ========================================================================= */
+        const clock = new THREE.Clock();
+
+        function renderScene() {
+            try {
+                if (composer && bloomPass && bloomPass.strength > 0.01) {
+                    composer.render();
+                } else {
+                    renderer.render(scene, camera);
+                }
+            } catch (_) {
+                renderer.render(scene, camera);
+            }
+        }
+
+        function updateHUD() {
+            const setBar = (id, val) => {
+                const clamped = Math.max(0, Math.min(100, Math.round(val)));
+                document.getElementById(`bar-${id}`).style.width = `${clamped}%`;
+                document.getElementById(`val-${id}`).textContent = `${clamped}%`;
+            };
+            setBar('ar', state.ar);
+            setBar('agua', state.agua);
+            setBar('fome', state.fome);
+            setBar('vida', state.vida);
+            setBar('sanidade', state.sanidade);
+            document.getElementById('inv-gelo').textContent = state.gelo;
+            document.getElementById('inv-tomate').textContent = state.tomates;
+            document.getElementById('inv-batata').textContent = state.batatas;
+            document.getElementById('inv-plantados').textContent = state.plantedCrops.length;
+            const anyMature = state.plantedCrops.some(c => c.mature);
+            document.getElementById('crop-ready-badge').classList.toggle('hidden', !anyMature);
+
+            const hrs = Math.floor(state.solTime);
+            const mins = Math.floor((state.solTime - hrs) * 60);
+            document.getElementById('sol-clock').textContent =
+                `SOL ${state.sol} • ${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')} / 10:00`;
+            document.getElementById('weather-status').textContent =
+                state.isStorm ? '🌪️ TEMPESTADE DE AREIA!' : (state.solTime > 7.5 || state.solTime < 1.2 ? '🌌 Noite Marciana' : '☀️ Céu Limpo');
+
+            let zone = 'Superfície de Marte';
+            if (state.inCave) zone = '🛡️ Caverna (Lago Reflexivo)';
+            else if (state.nearGarden) zone = '🌱 Horta (Batata / Tomate)';
+            else if (state.nearRadio) zone = '📻 Torre de Rádio';
+            document.getElementById('zone-indicator').textContent = `Área: ${zone}`;
+        }
+
+        function triggerGameOver(reason) {
+            state.gameOver = true;
+            document.getElementById('gameover-reason').textContent = reason;
+            document.getElementById('go-sol').textContent = `Sol ${state.sol}`;
+            document.getElementById('go-gelo').textContent = state.totalIceMined;
+            document.getElementById('gameover-screen').classList.remove('hidden');
+            audio.playBeep(150, 0.5, 'sawtooth', 0.25);
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const rawDt = clock.getDelta();
+            const dt = (Number.isFinite(rawDt) && rawDt > 0) ? Math.min(rawDt, 0.05) : 0.016;
+
+            // Dust animation
+            const dPos = dustParticles.geometry.attributes.position.array;
+            const windSpeed = state.isStorm ? 26 : 3.5;
+            for (let i = 0; i < dustCount; i++) {
+                dPos[i * 3] += windSpeed * dt;
+                if (dPos[i * 3] > 70) dPos[i * 3] = -70;
+            }
+            dustParticles.geometry.attributes.position.needsUpdate = true;
+
+            // Emissive beacon blink
+            const blink = Math.sin(performance.now() * 0.006) > 0;
+            beacon.material.emissiveIntensity = blink ? 3.2 : 0.2;
+
+            if (!state.started) {
+                const t = performance.now() * 0.00018;
+                camera.position.set(Math.cos(t) * 28, 12, Math.sin(t) * 28);
+                camera.lookAt(0, 2, -6);
+                renderScene();
+                return;
+            }
+
+            if (state.gameOver) {
+                renderScene();
+                return;
+            }
+
+            // 10-hour Sol cycle
+            state.solTime += dt * 0.085;
+            if (state.solTime >= 10) {
+                state.solTime = 0;
+                state.sol++;
+                showToast(`☀️ Novo dia! Sol ${state.sol} começou.`);
+            }
+
+            const dayProgress = state.solTime / 10;
+            const sunAngle = dayProgress * Math.PI * 2 - Math.PI * 0.2;
+            const sunY = Math.sin(sunAngle) * 85;
+            sunMesh.position.set(Math.cos(sunAngle) * 110, Math.max(-20, sunY), -85);
+            sunLight.position.copy(sunMesh.position).normalize().multiplyScalar(65);
+
+            const isNight = sunY < 10;
+            const skyColor = new THREE.Color(state.isStorm ? 0x8f3414 : isNight ? 0x160a14 : 0xb84a27);
+            scene.background.lerp(skyColor, dt * 1.5);
+            scene.fog.color.copy(scene.background);
+            starMat.opacity = THREE.MathUtils.lerp(starMat.opacity, isNight && !state.isStorm ? 0.9 : 0.0, dt * 1.2);
+            sunLight.intensity = state.isStorm ? 0.85 : isNight ? 0.35 : (graphicsIndex === 2 ? 2.4 : 1.85);
+
+            // Dust storms
+            state.stormTimer += dt;
+            if (!state.isStorm && state.stormTimer > 42 && Math.random() < 0.015) {
+                state.isStorm = true;
+                state.stormTimer = 0;
+                audio.setStormAudio(true);
+                document.getElementById('storm-overlay').style.opacity = '1';
+                showToast('🌪️ Tempestade de areia! Corra para a CAVERNA!');
+            } else if (state.isStorm && state.stormTimer > 18) {
+                state.isStorm = false;
+                state.stormTimer = 0;
+                audio.setStormAudio(false);
+                document.getElementById('storm-overlay').style.opacity = '0';
+                showToast('☀️ A tempestade passou.');
+            }
+
+            // Player horizontal movement
+            let moveZ = -joyVec.y;
+            let moveX = joyVec.x;
+            if (keys['KeyW'] || keys['ArrowUp']) moveZ += 1;
+            if (keys['KeyS'] || keys['ArrowDown']) moveZ -= 1;
+            if (keys['KeyD'] || keys['ArrowRight']) moveX += 1;
+            if (keys['KeyA'] || keys['ArrowLeft']) moveX -= 1;
+
+            const speed = state.isRunning ? player.speed * 1.75 : player.speed;
+            const forward = new THREE.Vector3(-Math.sin(camYaw), 0, -Math.cos(camYaw));
+            const right = new THREE.Vector3(Math.cos(camYaw), 0, -Math.sin(camYaw));
+            player.pos.addScaledVector(forward, moveZ * speed * dt);
+            player.pos.addScaledVector(right, moveX * speed * dt);
+            player.pos.x = Math.max(-75, Math.min(75, player.pos.x));
+            player.pos.z = Math.max(-75, Math.min(75, player.pos.z));
+
+            // Mars gravity & Jump
+            const groundY = getTerrainHeight(player.pos.x, player.pos.z) + 1.85;
+            player.vy -= 11.5 * dt; // Mars gravity
+            player.pos.y += player.vy * dt;
+            if (player.pos.y <= groundY) {
+                player.pos.y = groundY;
+                player.vy = 0;
+                player.onGround = true;
+            }
+
+            let bobY = 0;
+            if (state.isDancing) {
+                state.danceTimer -= dt;
+                bobY = Math.sin(performance.now() * 0.015) * 0.28;
+                camYaw += Math.sin(performance.now() * 0.008) * 0.02;
+                if (state.danceTimer <= 0) state.isDancing = false;
+            }
+
+            camera.position.set(player.pos.x, player.pos.y + bobY, player.pos.z);
+            applyCameraRotation();
+
+            if (player.shovelSwing > 0) {
+                player.shovelSwing = Math.max(0, player.shovelSwing - dt * 4.5);
+                shovelGroup.rotation.x = 0.4 - Math.sin(player.shovelSwing * Math.PI) * 1.1;
+            }
+
+            state.inCave = player.pos.distanceTo(cavePos) < 9.5;
+            state.nearGarden = player.pos.distanceTo(gardenPos) < 6.5;
+            state.nearRadio = player.pos.distanceTo(radioPos) < 6.5;
+
+            // Update 3D Planted Crops Growth (3 Stages)
+            let canHarvestNear = false;
+            for (const c of state.plantedCrops) {
+                if (!c.mature) {
+                    const growthRate = state.nearGarden ? 0.085 : 0.055; // Faster inside greenhouse area
+                    c.growth += dt * growthRate;
+                    if (c.growth >= 0.5 && c.stage === 1) {
+                        c.stage = 2;
+                        c.stage1.visible = false;
+                        c.stage2.visible = true;
+                    } else if (c.growth >= 1.0 && c.stage === 2) {
+                        c.stage = 3;
+                        c.mature = true;
+                        c.stage2.visible = false;
+                        c.stage3.visible = true;
+                        showToast(c.type === 'TOMATE' ? '🍅 Seu Tomate está maduro! Vá colher!' : '🥔 Sua Batata está pronta! Vá colher!');
+                    }
+                } else if (c.group.position.distanceTo(player.pos) < 5.0) {
+                    canHarvestNear = true;
+                }
+            }
+            document.getElementById('btn-colher-float').classList.toggle('hidden', !canHarvestNear);
+
+            state.ar -= dt * (state.isRunning ? 0.55 : 0.34);
+            state.agua -= dt * 0.14;
+            state.fome -= dt * 0.1;
+
+            if (state.isStorm && !state.inCave) {
+                state.vida -= dt * 4.2;
+                state.sanidade -= dt * 1.5;
+            } else if (isNight && !state.inCave && !state.nearRadio) {
+                state.sanidade -= dt * 0.7;
+            } else if (state.inCave || state.nearRadio) {
+                state.sanidade = Math.min(100, state.sanidade + dt * 1.4);
+            }
+
+            if (state.agua <= 0 || state.fome <= 0) state.vida -= dt * 1.8;
+
+            updateHUD();
+
+            if (state.ar <= 0) {
+                triggerGameOver('Seu oxigênio (AR) acabou! Tente achar gelo mais rápido na próxima vez.');
+            } else if (state.vida <= 0) {
+                triggerGameOver('Você não resistiu às condições extremas de Marte.');
+            }
+
+            renderScene();
+        }
+
+        window.onload = function () {
+            animate();
+        };
+    </script>
+</body>
+</html>
